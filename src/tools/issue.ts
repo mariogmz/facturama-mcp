@@ -5,6 +5,8 @@ import { round } from "../cfdi/money.js";
 import type { ItemInput } from "../cfdi/totals.js";
 import { FacturamaError } from "../facturama/client.js";
 import { nextSequentialFolio, uuidFolio } from "../facturama/folio.js";
+import { findIssuedByUuid, isActive } from "../facturama/lookup.js";
+import { normUuid, validateDateWindow, validateRelation } from "../cfdi/rules.js";
 import { fail, guard, json, scope, text, type ToolContext, type ToolResult } from "./common.js";
 
 const PREVIEW_TTL = 30 * 60;
@@ -56,6 +58,11 @@ export const prepareSchema = z.object({
   observations: z.string().optional(),
   order_number: z.string().optional(),
   payment_conditions: z.string().optional(),
+  relation: z.object({
+    type: z.enum(["01", "02", "03", "04", "05", "06", "07", "08", "09"]).describe("SAT TipoRelacion. 04 = substitution of previous CFDIs (use it for a corrected replacement before canceling the original with motive 01). Facturama accepts 01-07 only."),
+    uuids: z.array(z.string()).min(1).describe("UUIDs of invoices already issued from this account. Each is checked before anything is saved."),
+  }).optional().describe("Related CFDIs (CfdiRelacionados). Optional."),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/).optional().describe("Invoice date and time, Mexico City local time, YYYY-MM-DDTHH:mm:ss. Must not be in the future nor more than 72 hours before stamping (SAT rule); re-checked when issuing. Default: now."),
 });
 export type PrepareArgs = z.infer<typeof prepareSchema>;
 
@@ -65,6 +72,10 @@ interface StoredPreview {
   totals: { subtotal: number; total: number };
   summary: string;
   createdAt: string;
+  /** True when the user chose the date; the 72h window is re-checked at issue time. */
+  dateSupplied?: boolean;
+  /** Set before the first POST, so a retry looks for an already-stamped invoice before enforcing the window. */
+  attemptedAt?: string;
   result?: Record<string, unknown>;
 }
 
@@ -109,14 +120,33 @@ function mapItem(i: PrepareArgs["items"][number]): ItemInput {
   };
 }
 
+/** Every related UUID must be an issued invoice of this account (fails closed when not found). Type 04 targets must still be active. */
+async function checkRelatedInvoices(ctx: ToolContext, rel: { type: string; uuids: string[] }): Promise<string[]> {
+  const lines: string[] = [];
+  for (const u of rel.uuids) {
+    const hit = await findIssuedByUuid(ctx.client, u);
+    if (!hit) throw new Error(`Related UUID ${u} was not found among the latest issued invoices of this account (environment ${ctx.environment}). Check the UUID, or confirm it was issued here.`);
+    if (rel.type === "04" && !isActive(hit.Status)) throw new Error(`Related invoice ${hit.Serie ?? ""}${hit.Folio ?? ""} (${u}) is ${hit.Status ?? "not active"}; a type 04 substitution must point to an active invoice.`);
+    lines.push(`Related (type ${rel.type}): ${hit.Serie ?? ""}${hit.Folio ?? "?"}, UUID ${normUuid(u)}, ${hit.TaxName ?? ""}, total ${hit.Total ?? "?"}, status ${hit.Status ?? "?"}`);
+  }
+  return lines;
+}
+
 export async function prepareCfdi(ctx: ToolContext, a: PrepareArgs): Promise<ToolResult> {
   const d = ctx.defaults;
   const currency = (a.currency ?? d.currency).toUpperCase();
   const [receiver, expeditionPlace] = await Promise.all([resolveReceiver(ctx, a.receiver), resolveExpeditionPlace(ctx, a.expedition_place)]);
   const folio = a.folio ?? (d.folioStrategy === "uuid" ? uuidFolio() : await nextSequentialFolio(ctx.client, ctx.kv, scope(ctx), a.serie));
-  const date = mexicoCityDate();
+  if (a.date) validateDateWindow(a.date);
+  const date = a.date ?? mexicoCityDate();
+  let relation: { type: string; uuids: string[] } | undefined;
+  let relationLines: string[] = [];
+  if (a.relation) {
+    relation = validateRelation(a.relation);
+    relationLines = await checkRelatedInvoices(ctx, relation);
+  }
   let exchangeRate = a.exchange_rate;
-  let rateSource = exchangeRate !== undefined ? "given by the user" : "";
+  let rateSource = exchangeRate !== undefined ? (a.date ? `given by the user; not looked up against the FIX for ${a.date.slice(0, 10)}` : "given by the user") : "";
   if (currency !== "MXN" && exchangeRate === undefined) {
     if (currency !== "USD" || !ctx.fixRate) throw new Error(`exchange_rate (MXN per 1 ${currency}) is required: ask the user for it.${currency === "USD" ? " (Banxico FIX lookup is not configured here.)" : ""}`);
     const fix = await ctx.fixRate(date.slice(0, 10));
@@ -127,12 +157,13 @@ export async function prepareCfdi(ctx: ToolContext, a: PrepareArgs): Promise<Too
     currency, exchangeRate, paymentForm: a.payment_form ?? d.paymentForm, paymentMethod: a.payment_method,
     cfdiType: "I", exportation: a.exportation ?? d.exportation, expeditionPlace, serie: a.serie, folio,
     date, observations: a.observations, orderNumber: a.order_number, paymentConditions: a.payment_conditions,
-    receiver, items: a.items.map(mapItem), defaultIva: d.iva,
+    receiver, items: a.items.map(mapItem), defaultIva: d.iva, relation,
   };
   const { body, totals } = buildCfdi(input, d.rateBand);
   const mxn = input.exchangeRate ? round(totals.total * input.exchangeRate) : undefined;
   const summary = [
-    `Invoice ${a.serie ?? ""}${folio} dated ${input.date} (Mexico City), expedition place ${expeditionPlace}`,
+    `Invoice ${a.serie ?? ""}${folio} dated ${input.date} (Mexico City${a.date ? ", chosen by the user; must be within 72h of stamping" : ""}), expedition place ${expeditionPlace}`,
+    ...relationLines,
     `Receiver: ${receiver.name} (${receiver.rfc})${receiver.taxResidence ? `, residence ${receiver.taxResidence}` : ""}`,
     `Currency: ${currency}${input.exchangeRate ? ` at ${input.exchangeRate} MXN per ${currency} (${rateSource})` : ""}`,
     ...totals.items.map((it, n) => {
@@ -144,7 +175,7 @@ export async function prepareCfdi(ctx: ToolContext, a: PrepareArgs): Promise<Too
   ].join("\n");
 
   const id = crypto.randomUUID();
-  const stored: StoredPreview = { status: "pending", body, totals: { subtotal: totals.subtotal, total: totals.total }, summary, createdAt: new Date().toISOString() };
+  const stored: StoredPreview = { status: "pending", body, totals: { subtotal: totals.subtotal, total: totals.total }, summary, createdAt: new Date().toISOString(), dateSupplied: a.date ? true : undefined };
   await ctx.kv.put(previewKey(ctx, id), JSON.stringify(stored), { expirationTtl: PREVIEW_TTL });
   return json({
     preview_id: id, expires_in_minutes: PREVIEW_TTL / 60, environment: ctx.environment, summary,
@@ -163,8 +194,25 @@ export async function issueCfdi(ctx: ToolContext, previewId: string): Promise<To
   const send = () => ctx.client.request<any>("POST", "/3/cfdis", { body: stored.body });
   let created: any;
   let status: number;
+  let alreadyThere: any;
+  if (stored.attemptedAt) {
+    // A previous attempt may have stamped: look first, so an expired 72h window never blocks retrieving it.
+    alreadyThere = await findByFolioAndDate(ctx, folio, String(stored.body.Date), stored.body.Serie as string | undefined).catch(() => undefined);
+  }
+  if (!alreadyThere) {
+    if (stored.dateSupplied) validateDateWindow(String(stored.body.Date));
+    if (!stored.attemptedAt) {
+      stored.attemptedAt = new Date().toISOString();
+      await ctx.kv.put(key, JSON.stringify(stored), { expirationTtl: PREVIEW_TTL });
+    }
+  }
   try {
-    ({ data: created, status } = await send());
+    if (alreadyThere) {
+      created = alreadyThere;
+      status = 208;
+    } else {
+      ({ data: created, status } = await send());
+    }
   } catch (e) {
     // Timeout or server trouble: the invoice may exist. Look it up by folio before reporting.
     if (!(e instanceof FacturamaError) || (e.status !== 0 && e.status < 500)) throw e;
@@ -202,6 +250,7 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext, writes: 
     description:
       "Validate an invoice, pick a folio, compute totals and save the exact request. Does NOT stamp anything. " +
       "Before calling: look up SAT codes with lookup_sat_catalog, find the receiver with search_clients, and for a non-MXN currency other than USD get the exchange rate from the user (for USD leave exchange_rate out: the Banxico FIX is used and shown in the summary; pass it only if the user gives a different rate). " +
+      "To correct an invoice with a wrong exchange rate: prepare a replacement with relation {type: \"04\", uuids: [original UUID]} (and a `date` if it must keep the original day, max 72h back), issue it after approval, and only then use prepare_cancel_cfdi on the original; issuing and canceling are separate approvals. " +
       "Show the returned summary to the user and wait for approval, then call issue_cfdi.",
     inputSchema: prepareSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },

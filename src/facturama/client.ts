@@ -112,4 +112,8 @@ export class FacturamaClient {
   get<T = unknown>(path: string, query?: RequestOptions["query"]) {
     return this.request<T>("GET", path, { query });
   }
+
+  delete<T = unknown>(path: string, query?: RequestOptions["query"]) {
+    return this.request<T>("DELETE", path, { query });
+  }
 }

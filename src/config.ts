@@ -11,6 +11,8 @@ export interface Env {
   ALLOWED_FACTURAMA_USERS: string;
   /** "true" to register write tools on the prod Worker. Ignored on sandbox (always on). */
   PROD_ALLOW_WRITES?: string;
+  /** "true" to register cancel tools on the prod Worker (needs PROD_ALLOW_WRITES too). Ignored on sandbox (always on). */
+  PROD_ALLOW_CANCEL?: string;
   DEFAULT_CURRENCY?: string;
   DEFAULT_IVA_RATE?: string;
   DEFAULT_PAYMENT_FORM?: string;
@@ -61,6 +63,11 @@ export function readDefaults(env: Pick<Env, "DEFAULT_CURRENCY" | "DEFAULT_IVA_RA
 
 export function writesEnabled(env: Pick<Env, "ENVIRONMENT" | "PROD_ALLOW_WRITES">): boolean {
   return env.ENVIRONMENT === "sandbox" || env.PROD_ALLOW_WRITES === "true";
+}
+
+/** Cancellation is irreversible, so on prod it has its own switch on top of PROD_ALLOW_WRITES. */
+export function cancelEnabled(env: Pick<Env, "ENVIRONMENT" | "PROD_ALLOW_WRITES" | "PROD_ALLOW_CANCEL">): boolean {
+  return writesEnabled(env) && (env.ENVIRONMENT === "sandbox" || env.PROD_ALLOW_CANCEL === "true");
 }
 
 export interface Props extends Record<string, unknown> {

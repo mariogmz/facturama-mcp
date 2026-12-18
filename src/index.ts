@@ -2,12 +2,12 @@ import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "agents/mcp/server";
 import { handleAuthorize } from "./auth/login.js";
 import { checkRedirectUris, loopbackAllowed } from "./auth/policy.js";
-import { BASE_URLS, readDefaults, type Env, type Props } from "./config.js";
+import { BASE_URLS, cancelEnabled, readDefaults, type Env, type Props } from "./config.js";
 import { FacturamaClient } from "./facturama/client.js";
 import { buildServer } from "./mcp/server.js";
 import { displayName, landingPage, serveIcon } from "./brand.js";
 import { serveFile } from "./pdf.js";
-import { fetchFixRate } from "./banxico.js";
+import { fetchFixRate, fetchFixRows } from "./banxico.js";
 import type { ToolContext } from "./tools/common.js";
 
 type Ctx = ExecutionContext & { props?: Props };
@@ -27,6 +27,8 @@ const mcpApi = {
       user: props.user,
       origin,
       fixRate: env.BANXICO_TOKEN ? (date) => fetchFixRate(env.BANXICO_TOKEN, date) : undefined,
+      fixRows: env.BANXICO_TOKEN ? (first, last) => fetchFixRows(env.BANXICO_TOKEN, first, last) : undefined,
+      cancelEnabled: cancelEnabled(env),
     };
     const handler = createMcpHandler(() => buildServer(toolCtx, env), {
       route: "/mcp",

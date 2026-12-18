@@ -11,7 +11,8 @@
     "deploy:sandbox": "wrangler deploy --env sandbox",
     "deploy:prod": "wrangler deploy --env prod",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "^1.5.0",
