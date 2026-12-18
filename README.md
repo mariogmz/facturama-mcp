@@ -18,6 +18,7 @@ This is not tax advice. You are responsible for the tax treatment of every invoi
 - [Configuration](#configuration)
 - [Tax notes](#tax-notes)
 - [Security](#security)
+- [License and credits](#license-and-credits)
 
 ## How it works
 
@@ -190,3 +191,9 @@ This server holds the keys to a tax-invoicing account, so read this before you d
 ### Reporting a vulnerability
 
 Open a private security advisory on the GitHub repository rather than a public issue.
+
+## License and credits
+
+MIT License. You can use, copy, modify and redistribute this project, including commercially, as long as you keep the copyright notice and the license text in your copies. That is the credit requirement: please keep "Copyright (c) 2026 Mario Gómez" and link back to https://github.com/mariogmz/facturama-mcp when you share a fork or build on it.
+
+The software is provided as is, with no warranty. Issuing invoices is your responsibility. Facturama is a trademark of its owner; this project is independent and not affiliated with or endorsed by Facturama or SAT.
