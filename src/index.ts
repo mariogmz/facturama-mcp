@@ -5,7 +5,7 @@ import { checkRedirectUris, loopbackAllowed } from "./auth/policy.js";
 import { BASE_URLS, readDefaults, type Env, type Props } from "./config.js";
 import { FacturamaClient } from "./facturama/client.js";
 import { buildServer } from "./mcp/server.js";
-import { displayName, serveIcon } from "./brand.js";
+import { displayName, landingPage, serveIcon } from "./brand.js";
 import { serveFile } from "./pdf.js";
 import type { ToolContext } from "./tools/common.js";
 
@@ -38,7 +38,7 @@ const web = {
   async fetch(request: Request, env: Env & { OAUTH_PROVIDER: import("@cloudflare/workers-oauth-provider").OAuthHelpers }): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/authorize") return handleAuthorize(request, env, env.OAUTH_PROVIDER);
-    if (url.pathname === "/") return new Response(`${displayName(env.ENVIRONMENT)} (MCP server)`, { headers: { "Content-Type": "text/plain" } });
+    if (url.pathname === "/") return landingPage(env.ENVIRONMENT, new URL(env.PUBLIC_URL).origin);
     return new Response("Not found", { status: 404 });
   },
 };
