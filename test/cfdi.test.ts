@@ -10,7 +10,7 @@ const referenceInput = (): CfdiInput => ({
   paymentMethod: "PUE",
   cfdiType: "I",
   exportation: "01",
-  expeditionPlace: "20908",
+  expeditionPlace: "06600",
   folio: "26",
   date: "2026-12-15T14:02:04",
   defaultIva: 0,
@@ -37,7 +37,7 @@ describe("reference export invoice (USD, 0% IVA, foreign receiver)", () => {
     expect(item.Taxes).toEqual([{ Total: 0, Name: "IVA", Base: 4791.67, Rate: 0, IsRetention: false }]);
     const rc = body.Receiver as any;
     expect(rc.TaxResidence).toBe("USA");
-    expect(rc.TaxZipCode).toBe("20908");
+    expect(rc.TaxZipCode).toBe("06600");
   });
 });
 

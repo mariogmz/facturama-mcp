@@ -30,7 +30,7 @@ function setup(handler: (req: { method: string; path: string; query: URLSearchPa
 const args = (over: Partial<PrepareArgs> = {}): PrepareArgs => ({
   receiver: { rfc: "XEXX010101000", name: "ACME INC", fiscal_regime: "616", cfdi_use: "S01", tax_residence: "USA" },
   items: [{ product_code: "81111500", unit_code: "E48", description: "Services", quantity: 1, unit_price: 4791.67 }],
-  exchange_rate: 17.42, payment_method: "PUE", expedition_place: "20908", ...over,
+  exchange_rate: 17.42, payment_method: "PUE", expedition_place: "06600", ...over,
 });
 
 const stamped = (over = {}) => ({ Id: "inv1", Folio: "1", Date: "2026-12-17T10:00:00", Total: 4791.67, Currency: "USD - Dolar", ExchangeRate: 17.42, Complement: { TaxStamp: { Uuid: "uuid-1" } }, ...over });
@@ -112,7 +112,7 @@ describe("prepare then issue", () => {
   it("resolves a saved client and the branch zip when none is configured", async () => {
     const { ctx, calls } = setup(({ path }) => {
       if (path === "/client/c1") return res({ Id: "c1", Rfc: "AAA010101AAA", Name: "ACME SA", FiscalRegime: "601", CfdiUse: "G03", Address: { ZipCode: "06600" } });
-      if (path === "/BranchOffice") return res([{ IsDefault: true, Address: { ZipCode: "20908" } }]);
+      if (path === "/BranchOffice") return res([{ IsDefault: true, Address: { ZipCode: "06600" } }]);
       return res([]);
     }, { DEFAULT_CURRENCY: "MXN", DEFAULT_IVA_RATE: "0.16" });
     const prep = parse(await prepareCfdi(ctx, args({ receiver: { client_id: "c1" }, exchange_rate: undefined, expedition_place: undefined })));
