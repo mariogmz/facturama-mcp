@@ -25,7 +25,7 @@ This is not tax advice. You are responsible for the tax treatment of every invoi
 - **Two Workers, one codebase**: `sandbox` and `prod` wrangler environments, each with its own hostname, KV namespace and allowlist. A sandbox token can never reach production.
 - **Sign in with your Facturama user and password** through an OAuth login page the Worker serves. Credentials are checked against Facturama, then stored encrypted inside the OAuth grant. They are never logged or returned. Only usernames listed in `ALLOWED_FACTURAMA_USERS` can sign in.
 - **Two-step issuing**: `prepare_cfdi` validates, picks a folio, computes totals and saves the exact request; `issue_cfdi(preview_id)` stamps that saved request unchanged. Facturama de-duplicates on Folio + Date, so a retry returns the same invoice instead of creating a second one.
-- **Production writes are a switch**: with `PROD_ALLOW_WRITES=false` the production Worker only registers the read tools.
+- **Production writes are a switch**: with `PROD_ALLOW_WRITES=false` the production Worker only registers the read tools. Canceling has its own second switch, `PROD_ALLOW_CANCEL` (default `false`), because it cannot be undone.
 - The connector shows as **Facturama** (production) or **Facturama Sandbox**, with a generated icon (see `assets/`, regenerate with `scripts/build-icons.sh`).
 
 ## Using it from Claude
@@ -36,7 +36,7 @@ This is not tax advice. You are responsible for the tax treatment of every invoi
 2. Name it "Facturama" (or "Facturama Sandbox") and paste the Worker URL ending in `/mcp`, for example `https://sandbox.<your-subdomain>.workers.dev/mcp`.
 3. Claude opens the Worker's sign-in page. Check that the address bar shows **your** Worker URL, then enter your Facturama user and password for that environment (sandbox accounts come from dev.facturama.mx).
 4. Back in Claude, ask "What tools do you have from Facturama?". Production shows the read tools only unless writes are enabled.
-5. Open the connector's **Permissions** tab. Read-only tools can stay on "Always allow". Set `issue_cfdi` and `prepare_cfdi` to "Needs approval", and `issue_cfdi` to "Always ask" if you use Auto mode (see [Security](#security)).
+5. Open the connector's **Permissions** tab. Read-only tools can stay on "Always allow". Set `issue_cfdi`, `prepare_cfdi` and `prepare_cancel_cfdi` to "Needs approval", and `issue_cfdi` and `cancel_cfdi` to "Always ask" if you use Auto mode (see [Security](#security)).
 
 The server advertises its name, title and icon (`/icon.svg`, `/favicon.ico`), but Claude desktop currently shows its generic plug icon for custom connectors, so you will not see the icon there. It appears on the sign-in page and in browser tabs.
 
@@ -67,8 +67,36 @@ Spanish works the same way: "Prepara una factura a ACME INC por 1 servicio de de
 Notes:
 
 - Probe in the sandbox first. Sandbox invoices are test documents with no legal effect.
-- A mistaken production invoice cannot be cancelled with this server (no `cancel_cfdi` yet). Cancel it from the Facturama portal.
+- A mistaken invoice can be corrected with a substitute invoice and a cancellation, see [Correcting an invoice](#correcting-an-invoice-substitute-and-cancel). Canceling on production needs `PROD_ALLOW_CANCEL=true`.
 - Folios are the highest numeric folio among your latest issued invoices plus 1 by default. Check that the folio in the summary matches your sequence. Set `FOLIO_STRATEGY=uuid` to avoid any collision.
+
+### Correcting an invoice (substitute and cancel)
+
+Use this when an issued invoice has a mistake, for example a wrong exchange rate. It takes two separate approvals. Claude never issues and cancels from one approval.
+
+1. **Prepare the substitute.** Ask for a new invoice with the right data and say it replaces the original. Claude calls `prepare_cfdi` with `relation: {type: "04", uuids: [<original UUID>]}`. Each UUID is checked against your issued invoices (the original must be active) and the summary shows the related invoice. Add `date` (Mexico City time, `YYYY-MM-DDTHH:mm:ss`) if the substitute should keep the original day. SAT only allows a date up to 72 hours before stamping, and it is checked again when you issue. For USD with no `exchange_rate`, the Banxico FIX for that date is used.
+2. **Approve and issue** with `issue_cfdi` (first approval). You get the substitute's UUID.
+3. **Prepare the cancellation.** Claude calls `prepare_cancel_cfdi(id, motive: "01", replacement_uuid)`. It checks that the original is active, that the substitute exists and is active, and that the substitute's stamped XML relates it to the original with type 04. The summary shows both invoices side by side.
+4. **Approve and cancel** with `cancel_cfdi(cancel_preview_id, confirm_uuid)` (second approval, irreversible). `confirm_uuid` must be the UUID of the invoice being canceled, copied from the summary, so a bare retry loop cannot cancel the wrong invoice.
+
+Cancellation motives: `01` error with a replacement (needs `replacement_uuid`), `02` error without one, `03` operation did not take place, `04` nominative operation related to a global invoice. Motives 02 to 04 must not carry a replacement.
+
+The result is `canceled` or `pending`. **Pending** means the receiver must accept the cancellation: the original stays valid, next to the substitute, until they accept or the window expires. Check later with `get_cfdi`. Retrying `cancel_cfdi` with the same preview is safe: it reads the live status first and never sends a second request for an invoice that is already canceled or whose earlier attempt had an unknown outcome. Every cancellation attempt is logged (time, environment, user, invoice id, UUID, motive, replacement, outcome) with `console.log` and a permanent `audit:cancel:*` record in KV. The log has no credentials and no acuse XML.
+
+Limits worth knowing:
+
+- The sandbox cancels immediately (the docs say only for the test RFC `EKU9003173C9`, but an ordinary sandbox account could cancel in testing). The **pending** path cannot be tested there, so it is covered by mocked unit tests only. Your first real production cancel is the first live pending case.
+- Facturama accepts relation types 01 to 07. SAT also defines 08 and 09, which Facturama rejects, so the server does too.
+- Checked against the sandbox (2026-12-17): relation types 01 to 07 are accepted for income invoices and 08/09 are rejected; Facturama itself rejects dates more than 72 hours old or in the future; canceling an already canceled invoice returns the same `canceled` answer (so a retry is harmless); the invoice list cannot be searched by UUID, so UUIDs are found by scanning your latest 250 invoices (older ones are reported as not found).
+- An invoice that other CFDIs are related to (a credit note, for example) can be refused as non-cancelable (`IsCancelable: No cancelable`, status `active` or `expired`). The tool reports that as a failure and nothing is recorded as canceled. A type 04 substitute pointing at it does not block the cancellation.
+- The sandbox does not check that `uuidReplacement` exists and accepts motive 01 without one. This server checks both itself.
+- SAT limits canceling invoices from a previous year (generally until the end of February). The summary warns about it.
+- If the original is more than 72 hours old, the substitute cannot carry its date, so it is dated now and, for USD, uses today's FIX. Check that rate with your accountant.
+- The SAT time zone rule follows the expedition postal code. This server uses Mexico City time.
+
+### Auditing exchange rates
+
+Ask "audit my USD invoices from 2026-11-01 to 2026-11-30". `audit_exchange_rates(date_start, date_end, threshold_pct?, max_invoices?, start_page?)` is read-only. For each active non-MXN invoice it returns the invoice rate, the Banxico FIX in force on its date (same rule as `get_exchange_rate`), the difference in MXN per unit and in %, and the MXN effect on the total (difference times total). The summary has the average and the largest absolute difference. Invoices above `threshold_pct` (default 3, your own tolerance, not a SAT limit) are flagged. Only USD has a FIX, other currencies are listed as unsupported. It pages 10 at a time, calls Banxico once for the whole period, reads invoice details 5 at a time, and stops at `max_invoices` (default 100) with `next_start_page` to continue. Needs `BANXICO_TOKEN`.
 
 ## Tools
 
@@ -79,10 +107,13 @@ Notes:
 | `search_clients`, `search_products` | Saved receivers and products |
 | `get_exchange_rate` | Banxico FIX USD/MXN, only when `BANXICO_TOKEN` is set |
 | `lookup_sat_catalog` | SAT codes (products/services, units, uses, regimes, postal codes, currencies...) |
-| `prepare_cfdi` | Validate and preview an invoice. Does not stamp. |
+| `prepare_cfdi` | Validate and preview an invoice. Does not stamp. Optional `relation` (related CFDIs) and `date` (backdated, max 72h). |
 | `issue_cfdi` | Stamp a prepared invoice. Legally valid. Only registered when writes are enabled. |
+| `prepare_cancel_cfdi` | Validate a cancellation and preview it (30 min). Does not cancel. |
+| `cancel_cfdi` | Cancel a prepared invoice with SAT. **Irreversible.** Needs `cancel_preview_id` and `confirm_uuid`. Only registered in sandbox, or on prod with `PROD_ALLOW_WRITES` and `PROD_ALLOW_CANCEL` both `true`. |
+| `audit_exchange_rates` | Compare invoice exchange rates with the Banxico FIX over a date range. Read-only, needs `BANXICO_TOKEN`. |
 
-Not in v1: cancellation, PPD / payment complements, other CFDI types (credit notes, payroll), the Comercio Exterior complement.
+Not supported: PPD / payment complements, other CFDI types (credit notes, payroll), the Comercio Exterior complement.
 
 ## Setup
 
@@ -104,6 +135,7 @@ npm run dev                  # wrangler dev --env sandbox on http://localhost:87
 npx @modelcontextprotocol/inspector   # connect to http://localhost:8787/mcp and sign in
 npm test
 npm run typecheck
+npm run test:integration     # sandbox only; needs FACTURAMA_SANDBOX_USER / FACTURAMA_SANDBOX_PASSWORD
 ```
 
 `wrangler dev` needs no Cloudflare login. The sign-in page asks for your Facturama **sandbox** user and password.
@@ -151,6 +183,7 @@ All optional, set under `vars` in `wrangler.jsonc`:
 | `FOLIO_STRATEGY` | `sequential` | `uuid` |
 | `RATE_MIN` / `RATE_MAX` | `5` / `50` | sanity band for exchange rates |
 | `PROD_ALLOW_WRITES` | `false` | `true` |
+| `PROD_ALLOW_CANCEL` | `false` | `true` (also needs `PROD_ALLOW_WRITES`; sandbox is always on) |
 | `ALLOW_LOOPBACK_REDIRECTS` | sandbox `true`, prod `false` | lets Claude Code sign in from localhost |
 
 ## Tax notes
@@ -171,16 +204,16 @@ This server holds the keys to a tax-invoicing account, so read this before you d
 - **Environment isolation.** Sandbox and production are separate Workers with separate KV, secrets and allowlists. A token is bound to one Worker, and each Worker also refuses a token minted for the other environment.
 - **Restricted client registration.** Dynamic client registration only accepts Claude's callback URLs (plus loopback on sandbox, and on production only if you turn it on).
 - **CSRF, framing and consent.** Handled by `@cloudflare/workers-oauth-provider`; the sign-in page also sets anti-framing headers.
-- **Write gate and two steps.** `PROD_ALLOW_WRITES=false` removes `issue_cfdi` entirely. With writes on, an invoice needs `prepare_cfdi` then `issue_cfdi`, and `issue_cfdi` is marked destructive so clients ask first.
+- **Write gate and two steps.** `PROD_ALLOW_WRITES=false` removes `issue_cfdi` entirely. With writes on, an invoice needs `prepare_cfdi` then `issue_cfdi`, and `issue_cfdi` is marked destructive so clients ask first. Canceling needs `PROD_ALLOW_CANCEL=true` as well, then `prepare_cancel_cfdi`, then `cancel_cfdi` with the invoice UUID copied back as `confirm_uuid`. The handlers re-check the switch, so a disabled deployment rejects the call even if a client has the tool cached.
 - **No sensitive logging.** The server never logs request bodies, the Authorization header, credentials or upstream response bodies.
 - **Short-lived access.** Access tokens last 1 hour. Refresh tokens last 7 days on production and 30 days on sandbox.
 
 ### Risks you accept
 
 1. **It stores your Facturama portal password.** There is no scoped API key for this Facturama API: Basic auth uses the same user and password as the portal, so it can do anything your account can. The password is encrypted inside the OAuth grant in Cloudflare KV and the Worker decrypts it on each request. Anyone who controls your Cloudflare account or can deploy code to the Worker can reach it. Protect that account with MFA, and use a dedicated Facturama user if your plan allows.
-2. **Prompt injection can try to issue invoices.** Text the model reads (client names, invoice descriptions, documents, web pages) can contain instructions. The defence is you: read the `prepare_cfdi` summary, choose "Allow once" every time, and never "Always allow" for `issue_cfdi`. If you do not need issuing, leave `PROD_ALLOW_WRITES=false`.
-   - **Claude's Auto mode weakens the prompt.** On the connector's Permissions tab, Claude warns that in Auto mode an automated check only blocks actions it flags as risky, and Claude may act without asking even for tools set to "Needs approval". For the production connector, either stay in Manual mode or set `issue_cfdi` to **Always ask**, which keeps the prompt in Auto mode too. Keep the read tools on "Always allow" if you like, but never the write tools.
-3. **Invoices are legal documents and there is no undo here.** An issued production CFDI is valid and uses a real folio. There is no cancel tool, so a mistake means cancelling in the Facturama portal.
+2. **Prompt injection can try to issue invoices.** Text the model reads (client names, invoice descriptions, documents, web pages) can contain instructions. The defence is you: read the `prepare_cfdi` and `prepare_cancel_cfdi` summaries, choose "Allow once" every time, and never "Always allow" for `issue_cfdi` or `cancel_cfdi`. If you do not need issuing, leave `PROD_ALLOW_WRITES=false`.
+   - **Claude's Auto mode weakens the prompt.** On the connector's Permissions tab, Claude warns that in Auto mode an automated check only blocks actions it flags as risky, and Claude may act without asking even for tools set to "Needs approval". For the production connector, either stay in Manual mode or set `issue_cfdi` and `cancel_cfdi` to **Always ask**, which keeps the prompt in Auto mode too. Keep the read tools on "Always allow" if you like, but never the write tools.
+3. **Invoices are legal documents and there is no undo here.** An issued production CFDI is valid and uses a real folio. Canceling is possible (`cancel_cfdi`) but irreversible, and a pending cancellation depends on the receiver. A substitute invoice is a new legal document with its own folio.
 4. **Your fiscal data goes through the model provider.** Client names, RFCs, addresses and amounts you retrieve or enter are sent to whichever AI service your client uses and fall under its data terms. Do not connect accounts whose data you cannot share with that provider.
 5. **Download links are bearer links.** The PDF link has no sign-in, but it is random (128 bits), works once and expires in 10 minutes. Anyone who gets the link inside that window can fetch that one PDF, so do not paste it into shared channels.
 6. **Phishing look-alikes.** The sign-in page asks for a Facturama password. Only enter it when the address bar shows your own Worker URL, and only add connector URLs you control.

@@ -1,2 +1,3 @@
 import { defineConfig } from "vitest/config";
-export default defineConfig({ test: { include: ["test/**/*.test.ts"] } });
+// Unit tests only. The sandbox integration test runs with `npm run test:integration`.
+export default defineConfig({ test: { include: ["test/**/*.test.ts"], exclude: ["test/integration/**", "**/node_modules/**"] } });
