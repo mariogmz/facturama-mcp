@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon.svg" alt="Facturama MCP icon" width="96" height="96"></p>
+
 # facturama-mcp
 
 A remote [MCP](https://modelcontextprotocol.io) server for the [Facturama](https://facturama.mx) API (Mexican CFDI 4.0 invoicing), running on Cloudflare Workers. Add it to Claude (desktop, web, mobile, Claude Code) as a custom connector to search, download and **issue** invoices.
@@ -33,6 +35,9 @@ This is not tax advice. You are responsible for the tax treatment of every invoi
 2. Name it "Facturama" (or "Facturama Sandbox") and paste the Worker URL ending in `/mcp`, for example `https://sandbox.<your-subdomain>.workers.dev/mcp`.
 3. Claude opens the Worker's sign-in page. Check that the address bar shows **your** Worker URL, then enter your Facturama user and password for that environment (sandbox accounts come from dev.facturama.mx).
 4. Back in Claude, ask "What tools do you have from Facturama?". Production shows the read tools only unless writes are enabled.
+5. Open the connector's **Permissions** tab. Read-only tools can stay on "Always allow". Set `issue_cfdi` and `prepare_cfdi` to "Needs approval", and `issue_cfdi` to "Always ask" if you use Auto mode (see [Security](#security)).
+
+The server advertises its name, title and icon (`/icon.svg`, `/favicon.ico`), but Claude desktop currently shows its generic plug icon for custom connectors, so you will not see the icon there. It appears on the sign-in page and in browser tabs.
 
 Claude Code: `claude mcp add --transport http facturama-sandbox https://<sandbox-worker>/mcp`, then run `/mcp` to sign in. Loopback sign-in is allowed on sandbox by default and off on production.
 
@@ -172,6 +177,7 @@ This server holds the keys to a tax-invoicing account, so read this before you d
 
 1. **It stores your Facturama portal password.** There is no scoped API key for this Facturama API: Basic auth uses the same user and password as the portal, so it can do anything your account can. The password is encrypted inside the OAuth grant in Cloudflare KV and the Worker decrypts it on each request. Anyone who controls your Cloudflare account or can deploy code to the Worker can reach it. Protect that account with MFA, and use a dedicated Facturama user if your plan allows.
 2. **Prompt injection can try to issue invoices.** Text the model reads (client names, invoice descriptions, documents, web pages) can contain instructions. The defence is you: read the `prepare_cfdi` summary, choose "Allow once" every time, and never "Always allow" for `issue_cfdi`. If you do not need issuing, leave `PROD_ALLOW_WRITES=false`.
+   - **Claude's Auto mode weakens the prompt.** On the connector's Permissions tab, Claude warns that in Auto mode an automated check only blocks actions it flags as risky, and Claude may act without asking even for tools set to "Needs approval". For the production connector, either stay in Manual mode or set `issue_cfdi` to **Always ask**, which keeps the prompt in Auto mode too. Keep the read tools on "Always allow" if you like, but never the write tools.
 3. **Invoices are legal documents and there is no undo here.** An issued production CFDI is valid and uses a real folio. There is no cancel tool, so a mistake means cancelling in the Facturama portal.
 4. **Your fiscal data goes through the model provider.** Client names, RFCs, addresses and amounts you retrieve or enter are sent to whichever AI service your client uses and fall under its data terms. Do not connect accounts whose data you cannot share with that provider.
 5. **Download links are bearer links.** The PDF link has no sign-in, but it is random (128 bits), works once and expires in 10 minutes. Anyone who gets the link inside that window can fetch that one PDF, so do not paste it into shared channels.
