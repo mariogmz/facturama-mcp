@@ -1,4 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/server";
+import { displayName, serverIcons } from "../brand.js";
 import { writesEnabled, type Env } from "../config.js";
 import type { ToolContext } from "../tools/common.js";
 import { registerIssueTools } from "../tools/issue.js";
@@ -8,7 +9,7 @@ export function buildServer(ctx: ToolContext, env: Pick<Env, "ENVIRONMENT" | "PR
   const writes = writesEnabled(env);
   const d = ctx.defaults;
   const server = new McpServer(
-    { name: "facturama-mcp", version: "0.1.0" },
+    { name: "facturama", title: displayName(ctx.environment), version: "0.1.0", icons: serverIcons(ctx.origin) },
     {
       instructions: [
         `Facturama ${ctx.environment === "prod" ? "PRODUCTION" : "SANDBOX"} (${ctx.user}).`,

@@ -5,6 +5,7 @@ import { checkRedirectUris, loopbackAllowed } from "./auth/policy.js";
 import { BASE_URLS, readDefaults, type Env, type Props } from "./config.js";
 import { FacturamaClient } from "./facturama/client.js";
 import { buildServer } from "./mcp/server.js";
+import { displayName, serveIcon } from "./brand.js";
 import { serveFile } from "./pdf.js";
 import type { ToolContext } from "./tools/common.js";
 
@@ -37,7 +38,7 @@ const web = {
   async fetch(request: Request, env: Env & { OAUTH_PROVIDER: import("@cloudflare/workers-oauth-provider").OAuthHelpers }): Promise<Response> {
     const url = new URL(request.url);
     if (url.pathname === "/authorize") return handleAuthorize(request, env, env.OAUTH_PROVIDER);
-    if (url.pathname === "/") return new Response(`facturama-mcp (${env.ENVIRONMENT})`, { headers: { "Content-Type": "text/plain" } });
+    if (url.pathname === "/") return new Response(`${displayName(env.ENVIRONMENT)} (MCP server)`, { headers: { "Content-Type": "text/plain" } });
     return new Response("Not found", { status: 404 });
   },
 };
@@ -58,7 +59,7 @@ function providerFor(env: Env): OAuthProvider<Env> {
       resource: `${base}/mcp`,
       authorization_servers: [base],
       bearer_methods_supported: ["header"],
-      resource_name: `Facturama ${env.ENVIRONMENT} (facturama-mcp)`,
+      resource_name: displayName(env.ENVIRONMENT),
     },
     accessTokenTTL: 60 * 60,
     refreshTokenTTL: env.ENVIRONMENT === "prod" ? 60 * 60 * 24 * 7 : 60 * 60 * 24 * 30,
@@ -71,6 +72,8 @@ function providerFor(env: Env): OAuthProvider<Env> {
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
+    const icon = serveIcon(url.pathname, env.ENVIRONMENT);
+    if (icon) return icon;
     const file = url.pathname.match(/^\/files\/([0-9a-f]{32})$/);
     if (file) return serveFile(request, env, file[1]!);
     return providerFor(env).fetch(request, env, ctx);

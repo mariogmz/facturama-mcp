@@ -10,9 +10,9 @@ function page(opts: { details: { clientName: string; redirectHost: string; redir
   const label = env.ENVIRONMENT === "prod" ? "PRODUCTION" : "SANDBOX";
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sign in to Facturama ${label}</title>
+<title>Sign in to ${env.ENVIRONMENT === "prod" ? "Facturama" : "Facturama Sandbox"}</title>
 <style>body{font:16px system-ui,sans-serif;max-width:26rem;margin:3rem auto;padding:0 1rem}label{display:block;margin:.8rem 0 .2rem}input[type=text],input[type=password]{width:100%;padding:.5rem;box-sizing:border-box}button{padding:.5rem 1rem;margin-top:1rem}.err{color:#b00020}.env{font-weight:700}</style></head><body>
-<h1>Facturama <span class="env">${label}</span></h1>
+<h1><img src="/icon.svg" alt="" width="40" height="40" style="vertical-align:middle;margin-right:.5rem">${env.ENVIRONMENT === "prod" ? "Facturama" : "Facturama <span class=\"env\">Sandbox</span>"}</h1>
 <p><strong>${esc(d.clientName)}</strong> wants to use your Facturama ${label.toLowerCase()} account (search, download${env.ENVIRONMENT === "prod" && env.PROD_ALLOW_WRITES !== "true" ? "" : ", and issue invoices"}). Access goes to <strong>${esc(d.redirectHost)}</strong>.${d.clientDomain ? ` Published by <strong>${esc(d.clientDomain)}</strong>.` : ""}</p>
 ${d.redirectIsLoopback ? "<p><strong>This sends access to an app on your computer.</strong> Continue only if you just started signing in from it.</p>" : ""}
 ${opts.error ? `<p class="err" role="alert">${esc(opts.error)}</p>` : ""}
@@ -30,7 +30,7 @@ const html = (body: string, status: number, headers?: Headers) => {
   h.set("Cache-Control", "no-store");
   // No form-action directive on purpose: Chrome enforces it on the redirect that follows the form POST,
   // which would block the final redirect back to Claude and leave the user stuck on this page.
-  h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
+  h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; frame-ancestors 'none'");
   h.set("X-Frame-Options", "DENY");
   return new Response(body, { status, headers: h });
 };
