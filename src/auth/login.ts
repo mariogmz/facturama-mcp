@@ -28,7 +28,9 @@ const html = (body: string, status: number, headers?: Headers) => {
   const h = new Headers(headers);
   h.set("Content-Type", "text/html; charset=utf-8");
   h.set("Cache-Control", "no-store");
-  h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
+  // No form-action directive on purpose: Chrome enforces it on the redirect that follows the form POST,
+  // which would block the final redirect back to Claude and leave the user stuck on this page.
+  h.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'");
   h.set("X-Frame-Options", "DENY");
   return new Response(body, { status, headers: h });
 };

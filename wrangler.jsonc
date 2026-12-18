@@ -12,25 +12,29 @@
       "name": "facturama-mcp-sandbox",
       "vars": {
         "ENVIRONMENT": "sandbox",
-        // Set to your deployed URL (workers.dev or custom domain). http://localhost:8787 for `wrangler dev`.
-        "PUBLIC_URL": "http://localhost:8787",
-        "ALLOWED_FACTURAMA_USERS": "",
-        // Optional deployment defaults (see README). Examples for a USD / 0% IVA exporter:
-        // "DEFAULT_CURRENCY": "USD", "DEFAULT_IVA_RATE": "0", "DEFAULT_PAYMENT_FORM": "03"
+        // Must match the deployed URL. `wrangler dev` overrides it from .dev.vars (PUBLIC_URL=http://localhost:8787).
+        "PUBLIC_URL": "https://facturama-mcp-sandbox.facturama-mcp.workers.dev",
+        // ALLOWED_FACTURAMA_USERS is a secret: `wrangler secret put ALLOWED_FACTURAMA_USERS --env sandbox`
+        "DEFAULT_CURRENCY": "USD",
+        "DEFAULT_IVA_RATE": "0",
+        "DEFAULT_PAYMENT_FORM": "03"
       },
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_WITH_SANDBOX_KV_ID" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "8ef61df819fb4c7caa1c492fc364481c" }],
       "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }]
     },
     "prod": {
       "name": "facturama-mcp-prod",
       "vars": {
         "ENVIRONMENT": "prod",
-        "PUBLIC_URL": "https://REPLACE_WITH_PROD_URL",
-        "ALLOWED_FACTURAMA_USERS": "",
+        "PUBLIC_URL": "https://facturama-mcp-prod.facturama-mcp.workers.dev",
+        // ALLOWED_FACTURAMA_USERS is a secret: `wrangler secret put ALLOWED_FACTURAMA_USERS --env prod`
+        "DEFAULT_CURRENCY": "USD",
+        "DEFAULT_IVA_RATE": "0",
+        "DEFAULT_PAYMENT_FORM": "03",
         // Production is read-only until you set this to "true".
         "PROD_ALLOW_WRITES": "false"
       },
-      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "REPLACE_WITH_PROD_KV_ID" }],
+      "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "caf0b3ab0cd842e8a90ddc0c05fffec4" }],
       "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }]
     }
   }
