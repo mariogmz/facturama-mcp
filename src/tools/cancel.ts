@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { mexicoCityDate } from "../cfdi/build.js";
-import { normUuid, relatesBySubstitution, validateCancel } from "../cfdi/rules.js";
+import { mexicoLocalToUtcMs, normUuid, relatesBySubstitution, validateCancel } from "../cfdi/rules.js";
 import { FacturamaError } from "../facturama/client.js";
 import { fetchIssuedXml, findIssuedByUuid, getInvoiceCore, isActive, type InvoiceCore } from "../facturama/lookup.js";
 import { fail, guard, json, scope, type ToolContext, type ToolResult } from "./common.js";
@@ -44,6 +44,17 @@ function party(c: InvoiceCore): Party {
 /** Invoices with a DELETE in flight in this isolate. KV has no compare-and-set, so this stops same-isolate double sends; the live status check covers the rest. */
 const inflight = new Set<string>();
 
+const FRESH_SUBSTITUTE_MIN = 10;
+
+function minutesSince(localStamp: string | undefined): number | undefined {
+  if (!localStamp) return undefined;
+  try {
+    return (Date.now() - mexicoLocalToUtcMs(localStamp.slice(0, 19))) / 60000;
+  } catch {
+    return undefined;
+  }
+}
+
 const disabled = () => fail("Cancellation is not enabled on this connection (read-only deployment, or PROD_ALLOW_CANCEL is not set on production).");
 
 export interface PrepareCancelArgs {
@@ -79,6 +90,10 @@ export async function prepareCancelCfdi(ctx: ToolContext, a: PrepareCancelArgs):
     const xml = await fetchIssuedXml(ctx.client, replacement.id);
     if (!relatesBySubstitution(xml, target.uuid)) {
       throw new Error(`Replacement ${label(replacement)} is not related to ${label(target)} with relation type 04 (substitution). Issue the replacement with prepare_cfdi relation {type: "04", uuids: ["${target.uuid}"]} first.`);
+    }
+    const ageMin = minutesSince(repCore.stampedAt);
+    if (ageMin !== undefined && ageMin < FRESH_SUBSTITUTE_MIN) {
+      warnings.push(`The replacement was stamped ${Math.max(0, Math.floor(ageMin))} minute(s) ago. SAT can take several minutes to register it, and until then it may answer "not cancelable". Safest: wait until about ${FRESH_SUBSTITUTE_MIN} minutes after stamping before approving. If SAT refuses, nothing is canceled and cancel_cfdi can be retried later with the same cancel_preview_id (valid 30 minutes).`);
     }
     if (replacement.receiverRfc !== target.receiverRfc) warnings.push(`Receiver differs: original ${target.receiverRfc}, replacement ${replacement.receiverRfc}.`);
     if (replacement.currency !== target.currency) warnings.push(`Currency differs: original ${target.currency}, replacement ${replacement.currency}.`);
@@ -192,8 +207,17 @@ async function cancelCfdiLocked(ctx: ToolContext, previewId: string, confirmUuid
 
   const st = String(data?.Status ?? "").toLowerCase();
   if (st !== "canceled" && st !== "pending") {
-    await revert(`not_canceled: ${st || "no status"}`);
-    return fail(`Facturama did not cancel the invoice (status "${data?.Status ?? "none"}"). ${data?.Message ?? ""} ${data?.IsCancelable ? `Cancelability: ${data.IsCancelable}.` : ""} ${/no cancelable/i.test(String(data?.IsCancelable ?? "")) ? "Invoices that other CFDIs are related to (for example by a credit note) can be non-cancelable." : ""}`.replace(/\s+/g, " ").trim());
+    const notCancelable = /no cancelable/i.test(String(data?.IsCancelable ?? ""));
+    await revert(`not_canceled: ${st || "no status"}${data?.IsCancelable ? `; ${data.IsCancelable}` : ""}${data?.Message ? `; ${String(data.Message).slice(0, 200)}` : ""}`);
+    const why = stored.replacement
+      ? "Most likely cause right after issuing the substitute: SAT has not registered it yet, which can take several minutes. A type 04 relation to the replacement does NOT block this cancellation. Other possible causes: other CFDIs (credit notes, payment complements) related to this invoice, or a prior-year deadline."
+      : "A possible cause is other CFDIs (credit notes, payment complements) related to this invoice.";
+    return fail([
+      `SAT/Facturama did not cancel the invoice (status "${data?.Status ?? "none"}"${notCancelable ? ", not cancelable" : ""}). ${data?.Message ?? ""}`.trim(),
+      "Nothing was canceled: Facturama still reports the invoice as active, not pending.",
+      why,
+      "Retrying cancel_cfdi with the same cancel_preview_id and confirm_uuid is safe. Wait about 10-15 minutes first. The preview was refreshed for 30 more minutes. If it keeps refusing, cancel from the Facturama portal.",
+    ].join(" "));
   }
   const result = {
     status: st, message: data?.Message, is_cancelable: data?.IsCancelable, uuid: t.uuid, folio: label(t), motive: stored.motive,
@@ -236,7 +260,7 @@ export function registerCancelTools(server: McpServer, ctx: ToolContext): void {
     description:
       "Cancel the invoice saved by prepare_cancel_cfdi with SAT. This is IRREVERSIBLE and, in production, acts on a real tax invoice. " +
       "Only call after the user has seen the prepare_cancel_cfdi summary and explicitly approved it, and pass confirm_uuid exactly as shown in that summary. " +
-      "Returns the resulting status: canceled, or pending (the receiver must accept; the invoice stays valid until then). Safe to retry with the same cancel_preview_id: it checks the live status first and never sends a second request for an invoice that is already canceled or whose outcome is unknown.",
+      "Returns the resulting status: canceled, or pending (the receiver must accept; the invoice stays valid until then). Safe to retry with the same cancel_preview_id: it checks the live status first and never sends a second request for an invoice that is already canceled or whose outcome is unknown. If SAT answers \"not cancelable\" right after the substitute was issued, nothing changed: wait 10-15 minutes and call it again with the same preview; relation 04 to the replacement does not block it.",
     inputSchema: z.object({ cancel_preview_id: z.string().min(1), confirm_uuid: z.string().min(1).describe("UUID of the invoice being canceled, as shown in the prepare summary") }),
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
   }, ({ cancel_preview_id, confirm_uuid }) => guard(() => cancelCfdi(ctx, cancel_preview_id, confirm_uuid)));

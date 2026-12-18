@@ -58,6 +58,8 @@ export interface InvoiceCore {
   total?: number;
   receiverRfc?: string;
   receiverName?: string;
+  /** Stamp time (TaxStamp.Date, Mexico City local) when Facturama returns it. */
+  stampedAt?: string;
 }
 
 export async function getInvoiceCore(client: FacturamaClient, id: string): Promise<InvoiceCore> {
@@ -67,5 +69,6 @@ export async function getInvoiceCore(client: FacturamaClient, id: string): Promi
     id: data.Id, folio: data.Folio, serie: data.Serie || undefined, date: data.Date, status: String(data.Status ?? ""),
     uuid: data.Complement?.TaxStamp?.Uuid, currency: data.Currency, exchangeRate: data.ExchangeRate != null ? Number(data.ExchangeRate) : undefined,
     total: data.Total != null ? Number(data.Total) : undefined, receiverRfc: data.Receiver?.Rfc, receiverName: data.Receiver?.Name,
+    stampedAt: data.Complement?.TaxStamp?.Date,
   };
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cancelCfdi, prepareCancelCfdi } from "../src/tools/cancel.js";
+import { mexicoCityDate } from "../src/cfdi/build.js";
 import { harness, parse, res, type Req } from "./helpers.js";
 
 const T = "11111111-1111-4111-8111-111111111111"; // target (original)
@@ -8,15 +9,15 @@ const R = "22222222-2222-4222-8222-222222222222"; // replacement
 const xmlRel = (type: string, uuid: string) =>
   btoa(`<cfdi:Comprobante><cfdi:CfdiRelacionados TipoRelacion="${type}"><cfdi:CfdiRelacionado UUID="${uuid}"/></cfdi:CfdiRelacionados></cfdi:Comprobante>`);
 
-interface World { inv1: string; inv2: string; relation: string; cancelReply: () => Response; listHasReplacement: boolean }
+interface World { stamp2: string; inv1: string; inv2: string; relation: string; cancelReply: () => Response; listHasReplacement: boolean }
 function world(over: Partial<World> = {}) {
-  const w: World = { inv1: "active", inv2: "active", relation: "04", cancelReply: () => res({ Status: "canceled", Message: "Cancelado", IsCancelable: "Cancelable sin aceptacion", AcuseXmlBase64: "SECRET" }), listHasReplacement: true, ...over };
-  const inv = (id: string, folio: string, uuid: string, status: string, date = "2026-12-15T10:00:00") =>
-    ({ Id: id, Folio: folio, Date: date, Status: status, Currency: "USD", ExchangeRate: 17, Total: 100, Receiver: { Rfc: "XEXX010101000", Name: "ACME" }, Complement: { TaxStamp: { Uuid: uuid } } });
+  const w: World = { stamp2: "2026-12-15T10:00:00", inv1: "active", inv2: "active", relation: "04", cancelReply: () => res({ Status: "canceled", Message: "Cancelado", IsCancelable: "Cancelable sin aceptacion", AcuseXmlBase64: "SECRET" }), listHasReplacement: true, ...over };
+  const inv = (id: string, folio: string, uuid: string, status: string, date = "2026-12-15T10:00:00", stamp = date) =>
+    ({ Id: id, Folio: folio, Date: date, Status: status, Currency: "USD", ExchangeRate: 17, Total: 100, Receiver: { Rfc: "XEXX010101000", Name: "ACME" }, Complement: { TaxStamp: { Uuid: uuid, Date: stamp } } });
   const handler = (r: Req): Response => {
     if (r.method === "DELETE") return w.cancelReply();
     if (r.path === "/cfdi/inv1") return res(inv("inv1", "26", T, w.inv1));
-    if (r.path === "/cfdi/inv2") return res(inv("inv2", "27", R, w.inv2));
+    if (r.path === "/cfdi/inv2") return res(inv("inv2", "27", R, w.inv2, undefined, w.stamp2));
     if (r.path === "/cfdi/xml/issued/inv2") return res({ Content: xmlRel(w.relation, T) });
     if (r.path === "/cfdi") {
       return res(w.listHasReplacement ? [{ Id: "inv2", Folio: "27", Uuid: R.toUpperCase(), Status: w.inv2 }] : [{ Id: "other", Uuid: "33333333-3333-4333-8333-333333333333", Status: "active" }]);
@@ -158,6 +159,31 @@ describe("cancel_cfdi", () => {
     expect(deletes(calls)).toHaveLength(1);
     // a fresh prepare warns about the earlier request
     expect(parse(await prep(ctx)).summary).toContain("already sent");
+  });
+  it("explains a not-cancelable answer: not the 04 relation, retry is safe, audit keeps Facturama's message", async () => {
+    const { w, handler } = world({ cancelReply: () => res({ Status: "active", Message: "Vigente", IsCancelable: "No cancelable" }) });
+    const { ctx, store } = harness(handler);
+    const id = parse(await prep(ctx)).cancel_preview_id;
+    const r = await cancelCfdi(ctx, id, T);
+    const msg = r.content[0]!.text;
+    expect(r.isError).toBe(true);
+    expect(msg).toContain("does NOT block");
+    expect(msg).toContain("not registered it yet");
+    expect(msg).toContain("is safe");
+    expect(msg).not.toContain("related to (for example by a credit note)");
+    const audit = JSON.parse([...store.entries()].find(([k]) => k.startsWith("audit:cancel:"))![1]);
+    expect(audit.outcome).toContain("No cancelable");
+    expect(audit.outcome).toContain("Vigente");
+    w.cancelReply = () => res({ Status: "canceled" });
+    expect(parse(await cancelCfdi(ctx, id, T)).status).toBe("canceled"); // same preview, retried
+  });
+  it("warns when the replacement was stamped minutes ago, not when it is old", async () => {
+    const fresh = world({ stamp2: mexicoCityDate(new Date(Date.now() - 3 * 60000), 0) });
+    const a = parse(await prep(harness(fresh.handler).ctx));
+    expect(a.summary).toContain("stamped 3 minute(s) ago");
+    expect(a.summary).toContain("same cancel_preview_id");
+    const old = parse(await prep(harness(world().handler).ctx));
+    expect(old.summary).not.toContain("minute(s) ago");
   });
   it("treats an answer of active as a failure and keeps the preview usable", async () => {
     const { w, handler } = world({ cancelReply: () => res({ Status: "active", Message: "No cancelable", IsCancelable: "No cancelable" }) });
