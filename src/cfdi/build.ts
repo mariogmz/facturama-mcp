@@ -1,4 +1,5 @@
 import { round } from "./money.js";
+import { validateRelation } from "./rules.js";
 import { computeTotals, type ItemInput, type Totals } from "./totals.js";
 
 export const FOREIGN_RFC = "XEXX010101000";
@@ -31,6 +32,8 @@ export interface CfdiInput {
   observations?: string;
   orderNumber?: string;
   paymentConditions?: string;
+  /** Related CFDIs (Facturama `Relations`). Type 04 = substitution of previous CFDIs. */
+  relation?: { type: string; uuids: string[] };
   receiver: ReceiverInput;
   items: ItemInput[];
   defaultIva: number;
@@ -86,6 +89,7 @@ export function validateInput(input: CfdiInput, band: RateBand = DEFAULT_RATE_BA
   }
   if (!rc.taxZipCode && rc.rfc !== FOREIGN_RFC) throw new Error("receiver tax_zip_code is required");
   if (!/^\d{5}$/.test(input.expeditionPlace)) throw new Error("expedition_place must be a 5-digit postal code");
+  if (input.relation) validateRelation(input.relation);
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(input.date)) throw new Error("date must be YYYY-MM-DDTHH:mm:ss");
 }
 
@@ -152,6 +156,7 @@ export function buildCfdi(input: CfdiInput, band?: RateBand): BuiltCfdi {
     Receiver: receiver,
     Items: items,
   };
+  if (input.relation) body.Relations = { Type: input.relation.type, Cfdis: input.relation.uuids.map((Uuid) => ({ Uuid })) };
   if (input.exchangeRate !== undefined) body.CurrencyExchangeRate = input.exchangeRate;
   if (input.serie) body.Serie = input.serie;
   if (input.observations) body.Observations = input.observations;
