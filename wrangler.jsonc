@@ -32,7 +32,9 @@
         "DEFAULT_IVA_RATE": "0",
         "DEFAULT_PAYMENT_FORM": "03",
         // Production is read-only until you set this to "true".
-        "PROD_ALLOW_WRITES": "true"
+        "PROD_ALLOW_WRITES": "true",
+        // Canceling is irreversible, so it has its own switch (needs PROD_ALLOW_WRITES too). Off until you set "true".
+        "PROD_ALLOW_CANCEL": "false"
       },
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "caf0b3ab0cd842e8a90ddc0c05fffec4" }],
       "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } }]

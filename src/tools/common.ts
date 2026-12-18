@@ -2,6 +2,7 @@ import type { Defaults } from "../config.js";
 import { FacturamaClient, FacturamaError } from "../facturama/client.js";
 import type { KvLike } from "../facturama/folio.js";
 import type { FixRate } from "../banxico.js";
+import type { FixRow } from "../cfdi/rules.js";
 
 export interface ToolContext {
   client: FacturamaClient;
@@ -14,6 +15,10 @@ export interface ToolContext {
   origin: string;
   /** Looks up the Banxico FIX rate for an invoice date (YYYY-MM-DD). Undefined when no Banxico token is configured. */
   fixRate?: (date: string) => Promise<FixRate>;
+  /** FIX rows determined between two dates (YYYY-MM-DD, inclusive) in one request. Undefined without a Banxico token. */
+  fixRows?: (first: string, last: string) => Promise<FixRow[]>;
+  /** Whether the cancel tools may run (sandbox, or prod with PROD_ALLOW_WRITES and PROD_ALLOW_CANCEL). Checked again inside the handlers. */
+  cancelEnabled?: boolean;
 }
 
 export interface ToolResult {
