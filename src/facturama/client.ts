@@ -73,7 +73,7 @@ export class FacturamaClient {
   constructor(
     private readonly baseUrl: string,
     private readonly creds: Creds,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (input, init) => fetch(input, init), // plain `fetch` loses its `this` when stored on an instance
   ) {}
 
   async request<T = unknown>(method: string, path: string, opts: RequestOptions = {}): Promise<Response2<T>> {
@@ -91,6 +91,8 @@ export class FacturamaClient {
       });
     } catch (e) {
       const timedOut = e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError");
+      // Runtime error text only (never the request, headers or credentials).
+      console.error("facturama fetch failed:", e instanceof Error ? `${e.name}: ${e.message}` : String(e));
       throw new FacturamaError(timedOut ? "Facturama did not answer in time" : "Could not reach Facturama", 0);
     }
     const text = await res.text();

@@ -1,6 +1,12 @@
 export interface Env {
   ENVIRONMENT: "sandbox" | "prod";
   OAUTH_KV: KVNamespace;
+  /** Public origin of this Worker, e.g. https://facturama-mcp-sandbox.you.workers.dev (http://localhost:8787 in dev). */
+  PUBLIC_URL: string;
+  /** Optional Workers rate-limit binding for the login form. */
+  LOGIN_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };
+  /** "true"/"false". Default: true on sandbox, false on prod. Claude Code signs in through a loopback redirect. */
+  ALLOW_LOOPBACK_REDIRECTS?: string;
   /** Comma-separated Facturama usernames allowed to sign in. */
   ALLOWED_FACTURAMA_USERS: string;
   /** "true" to register write tools on the prod Worker. Ignored on sandbox (always on). */
@@ -53,4 +59,10 @@ export function readDefaults(env: Pick<Env, "DEFAULT_CURRENCY" | "DEFAULT_IVA_RA
 
 export function writesEnabled(env: Pick<Env, "ENVIRONMENT" | "PROD_ALLOW_WRITES">): boolean {
   return env.ENVIRONMENT === "sandbox" || env.PROD_ALLOW_WRITES === "true";
+}
+
+export interface Props extends Record<string, unknown> {
+  env: "sandbox" | "prod";
+  user: string;
+  password: string;
 }
