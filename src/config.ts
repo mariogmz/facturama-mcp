@@ -20,6 +20,8 @@ export interface Env {
   FOLIO_STRATEGY?: string;
   RATE_MIN?: string;
   RATE_MAX?: string;
+  /** Optional Banxico SIE token (secret). Enables the FIX exchange-rate lookup. */
+  BANXICO_TOKEN?: string;
 }
 
 export interface Defaults {

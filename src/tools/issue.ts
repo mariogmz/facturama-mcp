@@ -46,7 +46,7 @@ export const prepareSchema = z.object({
   receiver: receiverSchema,
   items: z.array(itemSchema).min(1),
   currency: z.string().length(3).optional().describe("Defaults to the deployment default (often MXN)."),
-  exchange_rate: z.number().positive().optional().describe("MXN per 1 unit of currency. Required for any non-MXN currency; ask the user for it (SAT expects the DOF/Banxico FIX rate for the date). Must be omitted for MXN."),
+  exchange_rate: z.number().positive().optional().describe("MXN per 1 unit of currency. For USD, omit it to use the Banxico FIX rate (the one the DOF publishes, what SAT expects); the summary shows which rate was used. Other non-MXN currencies need the rate from the user. Must be omitted for MXN."),
   payment_form: z.string().optional().describe("SAT payment form code, e.g. 03 transfer"),
   payment_method: z.literal("PUE").default("PUE"),
   exportation: z.enum(["01", "04"]).optional().describe("SAT Exportacion. 01 (default): not a customs export, also used for exported services at 0% IVA. 04: definitive export with a key other than A1. 02 and 03 are not supported because they require the Comercio Exterior complement."),
@@ -114,10 +114,19 @@ export async function prepareCfdi(ctx: ToolContext, a: PrepareArgs): Promise<Too
   const currency = (a.currency ?? d.currency).toUpperCase();
   const [receiver, expeditionPlace] = await Promise.all([resolveReceiver(ctx, a.receiver), resolveExpeditionPlace(ctx, a.expedition_place)]);
   const folio = a.folio ?? (d.folioStrategy === "uuid" ? uuidFolio() : await nextSequentialFolio(ctx.client, ctx.kv, scope(ctx), a.serie));
+  const date = mexicoCityDate();
+  let exchangeRate = a.exchange_rate;
+  let rateSource = exchangeRate !== undefined ? "given by the user" : "";
+  if (currency !== "MXN" && exchangeRate === undefined) {
+    if (currency !== "USD" || !ctx.fixRate) throw new Error(`exchange_rate (MXN per 1 ${currency}) is required: ask the user for it.${currency === "USD" ? " (Banxico FIX lookup is not configured here.)" : ""}`);
+    const fix = await ctx.fixRate(date.slice(0, 10));
+    exchangeRate = fix.rate;
+    rateSource = `${fix.source}, determined ${fix.determinedOn}`;
+  }
   const input: CfdiInput = {
-    currency, exchangeRate: a.exchange_rate, paymentForm: a.payment_form ?? d.paymentForm, paymentMethod: a.payment_method,
+    currency, exchangeRate, paymentForm: a.payment_form ?? d.paymentForm, paymentMethod: a.payment_method,
     cfdiType: "I", exportation: a.exportation ?? d.exportation, expeditionPlace, serie: a.serie, folio,
-    date: mexicoCityDate(), observations: a.observations, orderNumber: a.order_number, paymentConditions: a.payment_conditions,
+    date, observations: a.observations, orderNumber: a.order_number, paymentConditions: a.payment_conditions,
     receiver, items: a.items.map(mapItem), defaultIva: d.iva,
   };
   const { body, totals } = buildCfdi(input, d.rateBand);
@@ -125,7 +134,7 @@ export async function prepareCfdi(ctx: ToolContext, a: PrepareArgs): Promise<Too
   const summary = [
     `Invoice ${a.serie ?? ""}${folio} dated ${input.date} (Mexico City), expedition place ${expeditionPlace}`,
     `Receiver: ${receiver.name} (${receiver.rfc})${receiver.taxResidence ? `, residence ${receiver.taxResidence}` : ""}`,
-    `Currency: ${currency}${input.exchangeRate ? ` at ${input.exchangeRate} MXN per ${currency}` : ""}`,
+    `Currency: ${currency}${input.exchangeRate ? ` at ${input.exchangeRate} MXN per ${currency} (${rateSource})` : ""}`,
     ...totals.items.map((it, n) => {
       const tax = it.exempt ? "IVA exempt" : it.taxes.length ? it.taxes.map((t) => `${t.name}${t.isRetention ? " retention" : ""} ${round(t.rate * 100, 4)}%`).join(", ") : it.taxObject === "01" ? "not subject to tax" : "no tax lines";
       return `  ${n + 1}. ${it.input.description}: ${it.input.quantity} x ${it.input.unitPrice} = ${it.subtotal}${it.discount ? ` (discount ${it.discount})` : ""}; ${tax}`;
@@ -192,7 +201,7 @@ export function registerIssueTools(server: McpServer, ctx: ToolContext, writes: 
     title: "Prepare a CFDI (does not issue)",
     description:
       "Validate an invoice, pick a folio, compute totals and save the exact request. Does NOT stamp anything. " +
-      "Before calling: look up SAT codes with lookup_sat_catalog, find the receiver with search_clients, and for any non-MXN currency get the exchange rate from the user. " +
+      "Before calling: look up SAT codes with lookup_sat_catalog, find the receiver with search_clients, and for a non-MXN currency other than USD get the exchange rate from the user (for USD leave exchange_rate out: the Banxico FIX is used and shown in the summary; pass it only if the user gives a different rate). " +
       "Show the returned summary to the user and wait for approval, then call issue_cfdi.",
     inputSchema: prepareSchema,
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },

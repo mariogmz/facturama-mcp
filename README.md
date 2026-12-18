@@ -52,7 +52,7 @@ Ask in plain language. Claude picks the tools.
 
 ### Issuing an invoice
 
-1. Describe the invoice: receiver, what you charged, quantity and price, currency and, for any currency other than MXN, **the exchange rate** (MXN per 1 unit). Claude will ask for the rate rather than guess it.
+1. Describe the invoice: receiver, what you charged, quantity and price, currency and, for any currency other than MXN, **the exchange rate** (MXN per 1 unit). For USD you can leave it out and the Banxico FIX is used (see below); the summary shows which rate and date. For other currencies Claude asks for the rate rather than guessing it.
 2. Claude looks up SAT codes and the receiver, then calls `prepare_cfdi`. **Nothing is stamped yet.** You get a summary: receiver, concepts, currency and rate, taxes, total, and the MXN equivalent.
 3. Read the summary. Check the total, the exchange rate, the IVA treatment and the receiver. Ask for changes (Claude prepares a new one) or approve.
 4. Claude calls `issue_cfdi`. Your client asks for permission. Choose **Allow once**. Never "Always allow".
@@ -77,6 +77,7 @@ Notes:
 | `search_cfdis`, `get_cfdi` | List and inspect issued invoices |
 | `download_cfdi` | XML as text; PDF as a one-time link (10 min) |
 | `search_clients`, `search_products` | Saved receivers and products |
+| `get_exchange_rate` | Banxico FIX USD/MXN, only when `BANXICO_TOKEN` is set |
 | `lookup_sat_catalog` | SAT codes (products/services, units, uses, regimes, postal codes, currencies...) |
 | `prepare_cfdi` | Validate and preview an invoice. Does not stamp. |
 | `issue_cfdi` | Stamp a prepared invoice. Legally valid. Only registered when writes are enabled. |
@@ -154,7 +155,7 @@ All optional, set under `vars` in `wrangler.jsonc`:
 
 ## Tax notes
 
-- For any non-MXN currency the model must be given an exchange rate (MXN per 1 unit). It is never guessed, and it is checked against the `RATE_MIN` / `RATE_MAX` band. SAT expects the DOF/Banxico FIX rate for the issue date. Verify it yourself.
+- For any non-MXN currency an exchange rate (MXN per 1 unit) is required and is checked against the `RATE_MIN` / `RATE_MAX` band. USD: if you leave it out and the `BANXICO_TOKEN` secret is set, the server uses the Banxico FIX (series SF43718, the rate the DOF publishes): the latest one determined before the invoice date. A rate you give always wins. Other currencies are never guessed. To enable the lookup, request a free token at https://www.banxico.org.mx/SieAPIRest/service/v1/token and run `npx wrangler secret put BANXICO_TOKEN --env prod` (and `--env sandbox`). Still check the rate in the summary before approving.
 - Exempt IVA is sent as an `IVA Exento` tax line; `iva: 0` is a real 0% line; `tax_object: "01"` means not subject to tax.
 - `Exportacion` accepts `01` (default) and `04`. `02` and `03` need the Comercio Exterior complement, which is for goods with customs data and is not supported. Exported services use `01`, as SAT filling guides describe for operations that are not a customs export. The 0% IVA rate is decided by article 29 of the LIVA (for example IT services used abroad), not by this field. Confirm both with your accountant.
 - Only PUE payments and CFDI type `I` (income) are supported.

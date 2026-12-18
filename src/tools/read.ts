@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mexicoCityDate } from "../cfdi/build.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { decodeBase64Bytes } from "../facturama/client.js";
 import { guard, json, text, type ToolContext } from "./common.js";
@@ -105,4 +106,14 @@ export function registerReadTools(server: McpServer, ctx: ToolContext): void {
     const rows = Array.isArray(data) ? data : [];
     return json({ catalog, count: rows.length, truncated: rows.length > 50, items: rows.slice(0, 50) });
   }));
+
+  if (ctx.fixRate) {
+    const fixRate = ctx.fixRate;
+    server.registerTool("get_exchange_rate", {
+      title: "Get the Banxico FIX exchange rate (USD)",
+      description: "USD/MXN FIX rate published in the DOF, the rate SAT expects on a CFDI. Returns the rate in force on the given date (default today, Mexico City): the latest one determined before that date.",
+      inputSchema: z.object({ date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Invoice date, YYYY-MM-DD. Defaults to today.") }),
+      annotations: READ,
+    }, ({ date }) => guard(async () => json(await fixRate(date ?? mexicoCityDate().slice(0, 10)))));
+  }
 }

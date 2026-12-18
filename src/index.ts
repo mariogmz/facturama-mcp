@@ -7,6 +7,7 @@ import { FacturamaClient } from "./facturama/client.js";
 import { buildServer } from "./mcp/server.js";
 import { displayName, landingPage, serveIcon } from "./brand.js";
 import { serveFile } from "./pdf.js";
+import { fetchFixRate } from "./banxico.js";
 import type { ToolContext } from "./tools/common.js";
 
 type Ctx = ExecutionContext & { props?: Props };
@@ -25,6 +26,7 @@ const mcpApi = {
       environment: env.ENVIRONMENT,
       user: props.user,
       origin,
+      fixRate: env.BANXICO_TOKEN ? (date) => fetchFixRate(env.BANXICO_TOKEN, date) : undefined,
     };
     const handler = createMcpHandler(() => buildServer(toolCtx, env), {
       route: "/mcp",

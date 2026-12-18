@@ -119,4 +119,25 @@ describe("prepare then issue", () => {
     expect(prep.summary).toContain("TOTAL 5558.34 MXN");
     expect(calls.some((c) => c.path === "/BranchOffice")).toBe(true);
   });
+
+  it("fills the USD rate from Banxico when omitted and says where it came from", async () => {
+    const { ctx } = setup(() => res({}));
+    ctx.fixRate = async () => ({ currency: "USD", rate: 17.42, determinedOn: "2026-12-16", source: "Banxico FIX (SIE SF43718), published in the DOF" });
+    const r = await prepareCfdi(ctx, args({ exchange_rate: undefined, folio: "7" }));
+    const out = parse(r);
+    expect(JSON.stringify(out)).toContain("17.42 MXN per USD (Banxico FIX");
+  });
+  it("still asks for the rate when Banxico is not configured or the currency is not USD", async () => {
+    const a = setup(() => res({}));
+    await expect(prepareCfdi(a.ctx, args({ exchange_rate: undefined, folio: "7" }))).rejects.toThrow(/exchange_rate/);
+    const b = setup(() => res({}));
+    b.ctx.fixRate = async () => { throw new Error("should not be called"); };
+    await expect(prepareCfdi(b.ctx, args({ currency: "EUR", exchange_rate: undefined, folio: "7" }))).rejects.toThrow(/exchange_rate/);
+  });
+  it("keeps a rate the user gave instead of the Banxico one", async () => {
+    const { ctx } = setup(() => res({}));
+    ctx.fixRate = async () => { throw new Error("should not be called"); };
+    const out = parse(await prepareCfdi(ctx, args({ exchange_rate: 18.1, folio: "7" })));
+    expect(JSON.stringify(out)).toContain("18.1 MXN per USD (given by the user)");
+  });
 });

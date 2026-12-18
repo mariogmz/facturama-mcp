@@ -1,6 +1,7 @@
 import type { Defaults } from "../config.js";
 import { FacturamaClient, FacturamaError } from "../facturama/client.js";
 import type { KvLike } from "../facturama/folio.js";
+import type { FixRate } from "../banxico.js";
 
 export interface ToolContext {
   client: FacturamaClient;
@@ -11,6 +12,8 @@ export interface ToolContext {
   user: string;
   /** Public origin of this Worker, used to build short-lived download links. */
   origin: string;
+  /** Looks up the Banxico FIX rate for an invoice date (YYYY-MM-DD). Undefined when no Banxico token is configured. */
+  fixRate?: (date: string) => Promise<FixRate>;
 }
 
 export interface ToolResult {
