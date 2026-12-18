@@ -86,7 +86,7 @@ Sign in with the credentials for that environment. In Claude Code: `claude mcp a
 | `DEFAULT_CURRENCY` | `MXN` | `USD` |
 | `DEFAULT_IVA_RATE` | `0.16` | `0` (exports at 0%) |
 | `DEFAULT_PAYMENT_FORM` | `03` | `03` |
-| `DEFAULT_EXPORTATION` | `01` | `02` |
+| `DEFAULT_EXPORTATION` | `01` | `01` (only `01` and `04` are accepted) |
 | `DEFAULT_EXPEDITION_PLACE` | account's branch office | `20908` |
 | `FOLIO_STRATEGY` | `sequential` | `uuid` |
 | `RATE_MIN` / `RATE_MAX` | `5` / `50` | sanity band for exchange rates |

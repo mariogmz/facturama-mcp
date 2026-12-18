@@ -49,7 +49,7 @@ export const prepareSchema = z.object({
   exchange_rate: z.number().positive().optional().describe("MXN per 1 unit of currency. Required for any non-MXN currency; ask the user for it (SAT expects the DOF/Banxico FIX rate for the date). Must be omitted for MXN."),
   payment_form: z.string().optional().describe("SAT payment form code, e.g. 03 transfer"),
   payment_method: z.literal("PUE").default("PUE"),
-  exportation: z.enum(["01", "02", "03", "04"]).optional().describe("SAT Exportacion: 01 no export, 02 definitive export, 03 temporary, 04 definitive with other key"),
+  exportation: z.enum(["01", "04"]).optional().describe("SAT Exportacion. 01 (default): not a customs export, also used for exported services at 0% IVA. 04: definitive export with a key other than A1. 02 and 03 are not supported because they require the Comercio Exterior complement."),
   expedition_place: z.string().regex(/^\d{5}$/).optional().describe("5-digit postal code of the expedition place. Defaults to the account's branch."),
   serie: z.string().max(25).optional(),
   folio: z.string().max(40).optional().describe("Override the automatic folio"),

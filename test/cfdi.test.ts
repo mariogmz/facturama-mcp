@@ -50,6 +50,11 @@ describe("validation", () => {
     expect(() => buildCfdi({ ...referenceInput(), exchangeRate: 174.2 })).toThrow(/plausible/);
     expect(() => buildCfdi({ ...referenceInput(), exchangeRate: 0.1742 })).toThrow(/plausible/);
   });
+  it("accepts exportation 01 and 04 but rejects 02 and 03 (they need the Comercio Exterior complement)", () => {
+    expect(buildCfdi({ ...referenceInput(), exportation: "04" }).body.Exportation).toBe("04");
+    expect(() => buildCfdi({ ...referenceInput(), exportation: "02" })).toThrow(/Comercio Exterior/);
+    expect(() => buildCfdi({ ...referenceInput(), exportation: "03" })).toThrow(/Comercio Exterior/);
+  });
   it("rejects PPD and foreign receiver without residence", () => {
     expect(() => buildCfdi({ ...referenceInput(), paymentMethod: "PPD" })).toThrow(/PUE/);
     const r = referenceInput();

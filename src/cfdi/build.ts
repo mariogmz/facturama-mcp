@@ -71,7 +71,12 @@ export function validateInput(input: CfdiInput, band: RateBand = DEFAULT_RATE_BA
     throw new Error("Only PUE (single payment) is supported in this version; PPD needs a payment complement");
   }
   if (input.cfdiType !== "I") throw new Error("Only CFDI type I (income) is supported in this version");
-  if (!["01", "02", "03", "04"].includes(input.exportation)) throw new Error("exportation must be 01, 02, 03 or 04");
+  if (["02", "03"].includes(input.exportation)) {
+    throw new Error(
+      `exportation ${input.exportation} requires the Comercio Exterior complement, which this server does not support yet. Use 01 (no export, also for exported services at 0% IVA) or 04.`,
+    );
+  }
+  if (!["01", "04"].includes(input.exportation)) throw new Error("exportation must be 01 or 04");
   const rc = input.receiver;
   if (rc.rfc === FOREIGN_RFC && !rc.taxResidence) {
     throw new Error(`Foreign receiver (${FOREIGN_RFC}) requires tax_residence (e.g. "USA")`);
