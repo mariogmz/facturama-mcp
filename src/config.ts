@@ -1,7 +1,7 @@
 export interface Env {
   ENVIRONMENT: "sandbox" | "prod";
   OAUTH_KV: KVNamespace;
-  /** Public origin of this Worker, e.g. https://facturama-mcp-sandbox.you.workers.dev (http://localhost:8787 in dev). */
+  /** Public origin of this Worker, e.g. https://sandbox.you.workers.dev (http://localhost:8787 in dev). */
   PUBLIC_URL: string;
   /** Optional Workers rate-limit binding for the login form. */
   LOGIN_LIMITER?: { limit(opts: { key: string }): Promise<{ success: boolean }> };

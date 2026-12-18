@@ -9,11 +9,11 @@
   // so a sandbox token can never be used against production.
   "env": {
     "sandbox": {
-      "name": "facturama-mcp-sandbox",
+      "name": "sandbox",
       "vars": {
         "ENVIRONMENT": "sandbox",
         // Must match the deployed URL. `wrangler dev` overrides it from .dev.vars (PUBLIC_URL=http://localhost:8787).
-        "PUBLIC_URL": "https://facturama-mcp-sandbox.facturama-mcp.workers.dev",
+        "PUBLIC_URL": "https://sandbox.facturama-mcp.workers.dev",
         // ALLOWED_FACTURAMA_USERS is a secret: `wrangler secret put ALLOWED_FACTURAMA_USERS --env sandbox`
         "DEFAULT_CURRENCY": "USD",
         "DEFAULT_IVA_RATE": "0",
@@ -23,10 +23,10 @@
       "ratelimits": [{ "name": "LOGIN_LIMITER", "namespace_id": "1001", "simple": { "limit": 5, "period": 60 } }]
     },
     "prod": {
-      "name": "facturama-mcp-prod",
+      "name": "app",
       "vars": {
         "ENVIRONMENT": "prod",
-        "PUBLIC_URL": "https://facturama-mcp-prod.facturama-mcp.workers.dev",
+        "PUBLIC_URL": "https://app.facturama-mcp.workers.dev",
         // ALLOWED_FACTURAMA_USERS is a secret: `wrangler secret put ALLOWED_FACTURAMA_USERS --env prod`
         "DEFAULT_CURRENCY": "USD",
         "DEFAULT_IVA_RATE": "0",
